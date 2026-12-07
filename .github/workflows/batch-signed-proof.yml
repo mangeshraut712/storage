@@ -16,6 +16,19 @@ jobs:
       - uses: ./.github/actions/setup-node-dependencies
         with:
           node-version: '26'
+      - name: Checkout exact SDK candidate
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: mangeshraut712/supabase-js
+          ref: 7ad5dda81e7921e4ddb25043f830c2e12ee474e0
+          path: .validation-sdk
+      - name: Build SDK candidate and run offline regressions
+        working-directory: .validation-sdk
+        run: |
+          npx --yes corepack@0.36.0 pnpm install --frozen-lockfile
+          npx --yes corepack@0.36.0 pnpm nx build @supabase/storage-js
+          cd packages/core/storage-js
+          npx --yes corepack@0.36.0 pnpm exec jest --runInBand --coverage=false storageFileApiSignedTransforms storageFileApiUrl storageFileApiErrorHandling
       - name: Prepare disposable test infrastructure
         run: |
           cp .env.sample .env
@@ -30,6 +43,10 @@ jobs:
           npm run test:unit -- src/http/routes/object/getSignedURLs.test.ts src/storage/object-sign.test.ts
       - name: Real database signing and render-route integration
         run: npm run test:integration -- src/test/object.test.ts src/test/render-routes.test.ts
+      - name: Built SDK through real HTTP and RLS into signed rendering
+        env:
+          STORAGE_SDK_CJS: ${{ github.workspace }}/.validation-sdk/packages/core/storage-js/dist/index.cjs
+        run: npm run test:integration -- src/test/sdk-batch-signed-proof.test.ts
       - name: Infrastructure diagnostics
         if: failure()
         run: docker compose --project-directory . -f .docker/docker-compose-infra.yml logs --tail=80
